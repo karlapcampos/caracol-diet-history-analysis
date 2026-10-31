@@ -1,493 +1,182 @@
-# Learning ridge logistic regression in R
-Karla Campos
+# README
+
+
+## Hypothesis
+
+1.  Hypothesis: There are elevated values of δ¹³C and δ¹⁵N isotopes
+    (maize and meat protein) in monumental burials at Caracol, Belize,
+    compared to residential burials. Using these distinct isotopic
+    values can accurately classify the burial context of an individual.
+
+2.  Null hypothesis: A regularized logistic regression model using only
+    bone collagen δ¹³C and δ¹⁵N values will fail to classify individual
+    burial contexts into residential or monumental at Caracol, Belize,
+    due to a lack of relationship between diet and burial context.
+
+3.  Alternative explanation: A process that can alter the post-mortem
+    δ¹³C isotope value of a sample is diagenesis, which can deplete δ¹³C
+    through degradation of the bone collagen and the introduction of
+    external soil carbon. This process would lower δ¹³C values to mimic
+    lower maize consumption, which could lead a logistic regression
+    model to misclassify a monumental burial as residential.
+
+I used Google’s LLM Gemini to help me translate the variables and the
+relationship between them into a testable hypothesis, as well as to edit
+the final text.
+
+## Variables
 
 ``` r
-# needed packages for code
-library(tidymodels)
+# Importing the CAMBIO data
+
+# packages needed
+library(dplyr)
 ```
 
-    ── Attaching packages ────────────────────────────────────── tidymodels 1.5.0 ──
+    Attaching package: 'dplyr'
 
-    ✔ broom        1.0.13     ✔ recipes      1.4.0 
-    ✔ dials        1.4.4      ✔ rsample      1.3.2 
-    ✔ dplyr        1.2.1      ✔ tailor       0.1.0 
-    ✔ ggplot2      4.0.3      ✔ tidyr        1.3.2 
-    ✔ infer        1.1.0      ✔ tune         2.1.0 
-    ✔ modeldata    1.6.0      ✔ workflows    1.3.0 
-    ✔ parsnip      1.6.1      ✔ workflowsets 1.1.1 
-    ✔ purrr        1.2.2      ✔ yardstick    1.4.0 
+    The following objects are masked from 'package:stats':
 
-    ── Conflicts ───────────────────────────────────────── tidymodels_conflicts() ──
-    ✖ purrr::discard() masks scales::discard()
-    ✖ dplyr::filter()  masks stats::filter()
-    ✖ dplyr::lag()     masks stats::lag()
-    ✖ recipes::step()  masks stats::step()
+        filter, lag
+
+    The following objects are masked from 'package:base':
+
+        intersect, setdiff, setequal, union
 
 ``` r
-library(readr)
+library(readxl)
+
+Caracol_data <- suppressWarnings(
+  read_xlsx("data/cambio_humans_v.-1.3.xlsx", .name_repair = "minimal")
+) 
+
+
+isotope_data <- Caracol_data %>%
+  select(`Context`, `δ13C`, `δ15N`) %>%
+  slice(918:922)
 ```
 
-    Attaching package: 'readr'
+There are three key variables needed from the data to test my
+hypothesis. The main variables are the δ¹³C and δ¹⁵N isotope values for
+each Entry ID and the “Context” variable which tells us the actual
+burial context of the Entry ID. With the “Context” being a known
+variable that I hope the ML can be trained to predict based off the
+isotope values.
 
-    The following object is masked from 'package:yardstick':
-
-        spec
-
-    The following object is masked from 'package:scales':
-
-        col_factor
-
-``` r
-library(vip)
-```
-
-    Attaching package: 'vip'
-
-    The following object is masked from 'package:utils':
-
-        vi
-
-## Introduction
-
-The tutorial that I will be using is about hotel stays at this website:
-https://www.tidymodels.org/start/case-study/#first-model
-
-The paper that I read by Caruana and Wilson (2026) was about applying
-elastic net multinomial logistic regression to Acheulian handaxes to see
-if the expertise of the maker could be predicted. In this model the
-researchers actually combine the penalty results from both lasso and
-ridge regression to obtain more ideal parameters for this data. Figures
-3 and 4 show tuning of their parameters and cross-validation done.
-
-## Tutorial
-
-``` r
-hotels <- 
-  read_csv("https://tidymodels.org/start/case-study/hotels.csv") |>
-  mutate(across(where(is.character), as.factor))
-```
-
-    Rows: 50000 Columns: 23
-    ── Column specification ────────────────────────────────────────────────────────
-    Delimiter: ","
-    chr  (11): hotel, children, meal, country, market_segment, distribution_chan...
-    dbl  (11): lead_time, stays_in_weekend_nights, stays_in_week_nights, adults,...
-    date  (1): arrival_date
-
-    ℹ Use `spec()` to retrieve the full column specification for this data.
-    ℹ Specify the column types or set `show_col_types = FALSE` to quiet this message.
-
-``` r
-dim(hotels)
-```
-
-    [1] 50000    23
-
-``` r
-#> [1] 50000    23
-
-glimpse(hotels)
-```
-
-    Rows: 50,000
-    Columns: 23
-    $ hotel                          <fct> City_Hotel, City_Hotel, Resort_Hotel, R…
-    $ lead_time                      <dbl> 217, 2, 95, 143, 136, 67, 47, 56, 80, 6…
-    $ stays_in_weekend_nights        <dbl> 1, 0, 2, 2, 1, 2, 0, 0, 0, 2, 1, 0, 1, …
-    $ stays_in_week_nights           <dbl> 3, 1, 5, 6, 4, 2, 2, 3, 4, 2, 2, 1, 2, …
-    $ adults                         <dbl> 2, 2, 2, 2, 2, 2, 2, 0, 2, 2, 2, 1, 2, …
-    $ children                       <fct> none, none, none, none, none, none, chi…
-    $ meal                           <fct> BB, BB, BB, HB, HB, SC, BB, BB, BB, BB,…
-    $ country                        <fct> DEU, PRT, GBR, ROU, PRT, GBR, ESP, ESP,…
-    $ market_segment                 <fct> Offline_TA/TO, Direct, Online_TA, Onlin…
-    $ distribution_channel           <fct> TA/TO, Direct, TA/TO, TA/TO, Direct, TA…
-    $ is_repeated_guest              <dbl> 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, …
-    $ previous_cancellations         <dbl> 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, …
-    $ previous_bookings_not_canceled <dbl> 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, …
-    $ reserved_room_type             <fct> A, D, A, A, F, A, C, B, D, A, A, D, A, …
-    $ assigned_room_type             <fct> A, K, A, A, F, A, C, A, D, A, D, D, A, …
-    $ booking_changes                <dbl> 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, …
-    $ deposit_type                   <fct> No_Deposit, No_Deposit, No_Deposit, No_…
-    $ days_in_waiting_list           <dbl> 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, …
-    $ customer_type                  <fct> Transient-Party, Transient, Transient, …
-    $ average_daily_rate             <dbl> 80.75, 170.00, 8.00, 81.00, 157.60, 49.…
-    $ required_car_parking_spaces    <fct> none, none, none, none, none, none, non…
-    $ total_of_special_requests      <dbl> 1, 3, 2, 1, 4, 1, 1, 1, 1, 1, 0, 1, 0, …
-    $ arrival_date                   <date> 2016-09-01, 2017-08-25, 2016-11-19, 20…
-
-``` r
-#> Rows: 50,000
-#> Columns: 23
-#> $ hotel                          <fct> City_Hotel, City_Hotel, Resort_Hotel, R…
-#> $ lead_time                      <dbl> 217, 2, 95, 143, 136, 67, 47, 56, 80, 6…
-#> $ stays_in_weekend_nights        <dbl> 1, 0, 2, 2, 1, 2, 0, 0, 0, 2, 1, 0, 1, …
-#> $ stays_in_week_nights           <dbl> 3, 1, 5, 6, 4, 2, 2, 3, 4, 2, 2, 1, 2, …
-#> $ adults                         <dbl> 2, 2, 2, 2, 2, 2, 2, 0, 2, 2, 2, 1, 2, …
-#> $ children                       <fct> none, none, none, none, none, none, chi…
-#> $ meal                           <fct> BB, BB, BB, HB, HB, SC, BB, BB, BB, BB,…
-#> $ country                        <fct> DEU, PRT, GBR, ROU, PRT, GBR, ESP, ESP,…
-#> $ market_segment                 <fct> Offline_TA/TO, Direct, Online_TA, Onlin…
-#> $ distribution_channel           <fct> TA/TO, Direct, TA/TO, TA/TO, Direct, TA…
-#> $ is_repeated_guest              <dbl> 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, …
-#> $ previous_cancellations         <dbl> 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, …
-#> $ previous_bookings_not_canceled <dbl> 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, …
-#> $ reserved_room_type             <fct> A, D, A, A, F, A, C, B, D, A, A, D, A, …
-#> $ assigned_room_type             <fct> A, K, A, A, F, A, C, A, D, A, D, D, A, …
-#> $ booking_changes                <dbl> 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, …
-#> $ deposit_type                   <fct> No_Deposit, No_Deposit, No_Deposit, No_…
-#> $ days_in_waiting_list           <dbl> 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, …
-#> $ customer_type                  <fct> Transient-Party, Transient, Transient, …
-#> $ average_daily_rate             <dbl> 80.75, 170.00, 8.00, 81.00, 157.60, 49.…
-#> $ required_car_parking_spaces    <fct> none, none, none, none, none, none, non…
-#> $ total_of_special_requests      <dbl> 1, 3, 2, 1, 4, 1, 1, 1, 1, 1, 0, 1, 0, …
-#> $ arrival_date                   <date> 2016-09-01, 2017-08-25, 2016-11-19, 20…
-
-hotels |> 
-  count(children) |> 
-  mutate(prop = n/sum(n))
-```
-
-    # A tibble: 2 × 3
-      children     n   prop
-      <fct>    <int>  <dbl>
-    1 children  4038 0.0808
-    2 none     45962 0.919 
-
-``` r
-#> # A tibble: 2 × 3
-#>   children     n   prop
-#>   <fct>    <int>  <dbl>
-#> 1 children  4038 0.0808
-#> 2 none     45962 0.919
-```
-
-The first step is to load in the data that we will work with. In this
-case it is hotel booking data, and the goal is to predict which stays
-were with children or babies based on other characteristics of the stay,
-like how much they paid.
-
-``` r
-set.seed(123)
-splits      <- initial_validation_split(hotels, strata = children,
-                                        prop = c(0.60, 0.15))
-
-hotel_train <- training(splits)
-hotel_val   <- validation(splits)
-hotel_test  <- testing(splits)
-hotel_other <- bind_rows(hotel_train, hotel_val)
-
-# training set proportions by children
-hotel_train |>
-  count(children) |>
-  mutate(prop = n/sum(n))
-```
-
-    # A tibble: 2 × 3
-      children     n   prop
-      <fct>    <int>  <dbl>
-    1 children  2364 0.0788
-    2 none     27636 0.921 
-
-``` r
-#> # A tibble: 2 × 3
-#>   children     n   prop
-#>   <fct>    <int>  <dbl>
-#> 1 children  2364 0.0788
-#> 2 none     27636 0.921
-
-# test set proportions by children
-hotel_test  |>
-  count(children) |>
-  mutate(prop = n/sum(n))
-```
-
-    # A tibble: 2 × 3
-      children     n   prop
-      <fct>    <int>  <dbl>
-    1 children  1043 0.0834
-    2 none     11458 0.917 
-
-``` r
-#> # A tibble: 2 × 3
-#>   children     n   prop
-#>   <fct>    <int>  <dbl>
-#> 1 children  1043 0.0834
-#> 2 none     11458 0.917
-
-val_set <- validation_set(splits)
-val_set
-```
-
-    # A tibble: 1 × 2
-      splits               id        
-      <list>               <chr>     
-    1 <split [30000/7499]> validation
-
-``` r
-#> # A tibble: 1 × 2
-#>   splits               id        
-#>   <list>               <chr>     
-#> 1 <split [30000/7499]> validation
-```
-
-The second step is to split the data in 3 ways: a training set, a
-validation set, a test set. For this tutorial we use a “stratified
-sampling” method where the data is split into strata, or groups, with
-only one characteristic that defines the group. Each data can fit only
-one group before taking random samples from each strata.
-
-``` r
-lr_mod <- 
-  logistic_reg(penalty = tune(), mixture = 1) |> 
-  set_engine("glmnet")
-
-holidays <- c("AllSouls", "AshWednesday", "ChristmasEve", "Easter", 
-              "ChristmasDay", "GoodFriday", "NewYearsDay", "PalmSunday")
-
-lr_recipe <- 
-  recipe(children ~ ., data = hotel_other) |> 
-  step_date(arrival_date) |> 
-  step_holiday(arrival_date, holidays = holidays) |> 
-  step_rm(arrival_date) |> 
-  step_dummy(all_nominal_predictors()) |> 
-  step_zv(all_predictors()) |> 
-  step_normalize(all_predictors())
-
-lr_workflow <- 
-  workflow() |> 
-  add_model(lr_mod) |> 
-  add_recipe(lr_recipe)
-```
-
-Here we write in which model we want to use, in this case a penalized
-logistic regression model. Then we create a “recipe” to prepare the data
-for the model. This lets us define the outcome variable and set
-predictors. Using the “step\_” function to modify the data. Using a
-“recipe” also makes sure the rules set are only applied to training
+The least convincing variable in this dataset is the “Context” as there
+is no simple binary, but multiple descriptors possible. The CAMBIO
+researchers have standardized the descriptions across all data, but the
+original data is pulled from various sources so it is possible that the
+contexts are oversimplified or not perfectly represented in the CAMBIO
 data.
 
-``` r
-lr_reg_grid <- tibble(penalty = 10^seq(-4, -1, length.out = 30))
+## A first look without machine learning
 
-lr_reg_grid |> top_n(-5) # lowest penalty values
+``` r
+# packages needed for this block
+library(tidyverse)
 ```
 
-    Selecting by penalty
-
-    # A tibble: 5 × 1
-       penalty
-         <dbl>
-    1 0.0001  
-    2 0.000127
-    3 0.000161
-    4 0.000204
-    5 0.000259
-
-``` r
-#> Selecting by penalty
-#> # A tibble: 5 × 1
-#>    penalty
-#>      <dbl>
-#> 1 0.0001  
-#> 2 0.000127
-#> 3 0.000161
-#> 4 0.000204
-#> 5 0.000259
-lr_reg_grid |> top_n(5)  # highest penalty values
-```
-
-    Selecting by penalty
-
-    # A tibble: 5 × 1
-      penalty
-        <dbl>
-    1  0.0386
-    2  0.0489
-    3  0.0621
-    4  0.0788
-    5  0.1   
+    ── Attaching core tidyverse packages ──────────────────────── tidyverse 2.0.0 ──
+    ✔ forcats   1.0.1     ✔ readr     2.2.0
+    ✔ ggplot2   4.0.3     ✔ stringr   1.6.0
+    ✔ lubridate 1.9.5     ✔ tibble    3.3.1
+    ✔ purrr     1.2.2     ✔ tidyr     1.3.2
+    ── Conflicts ────────────────────────────────────────── tidyverse_conflicts() ──
+    ✖ dplyr::filter() masks stats::filter()
+    ✖ dplyr::lag()    masks stats::lag()
+    ℹ Use the conflicted package (<http://conflicted.r-lib.org/>) to force all conflicts to become errors
 
 ``` r
-#> Selecting by penalty
-#> # A tibble: 5 × 1
-#>   penalty
-#>     <dbl>
-#> 1  0.0386
-#> 2  0.0489
-#> 3  0.0621
-#> 4  0.0788
-#> 5  0.1
-```
+Caracol_data <- suppressWarnings(
+  read_xlsx("data/cambio_humans_v.-1.3.xlsx", .name_repair = "minimal")
+)
 
-Next we set up a grid with penalty values to tune. In this case we only
-have one hyper-parameter so we set the grid with 30 values.
+N15_data <- Caracol_data %>%
+  select(`Context`, `δ15N`) %>%
+  slice(853:857, 918:1002) %>%
+  filter(!is.na(`δ15N`), !is.na(`Context`)) %>%
+  filter(`Context` %in% c("Residential", "Monumental", "Site Core"))
 
-``` r
-lr_res <- 
-  lr_workflow |> 
-  tune_grid(val_set,
-            grid = lr_reg_grid,
-            control = control_grid(save_pred = TRUE),
-            metrics = metric_set(roc_auc))
-
-
-lr_plot <- 
-  lr_res |> 
-  collect_metrics() |> 
-  ggplot(aes(x = penalty, y = mean)) + 
-  geom_point() + 
-  geom_line() + 
-  ylab("Area under the ROC Curve") +
-  scale_x_log10(labels = scales::label_number())
-
-lr_plot 
-
-top_models <-
-  lr_res |> 
-  show_best(metric = "roc_auc", n = 15) |> 
-  arrange(penalty) 
-top_models
-```
-
-    # A tibble: 15 × 7
-        penalty .metric .estimator  mean     n std_err .config         
-          <dbl> <chr>   <chr>      <dbl> <int>   <dbl> <chr>           
-     1 0.0001   roc_auc binary     0.866     1      NA pre0_mod01_post0
-     2 0.000127 roc_auc binary     0.866     1      NA pre0_mod02_post0
-     3 0.000161 roc_auc binary     0.866     1      NA pre0_mod03_post0
-     4 0.000204 roc_auc binary     0.867     1      NA pre0_mod04_post0
-     5 0.000259 roc_auc binary     0.867     1      NA pre0_mod05_post0
-     6 0.000329 roc_auc binary     0.867     1      NA pre0_mod06_post0
-     7 0.000418 roc_auc binary     0.867     1      NA pre0_mod07_post0
-     8 0.000530 roc_auc binary     0.867     1      NA pre0_mod08_post0
-     9 0.000672 roc_auc binary     0.867     1      NA pre0_mod09_post0
-    10 0.000853 roc_auc binary     0.867     1      NA pre0_mod10_post0
-    11 0.00108  roc_auc binary     0.867     1      NA pre0_mod11_post0
-    12 0.00137  roc_auc binary     0.867     1      NA pre0_mod12_post0
-    13 0.00174  roc_auc binary     0.866     1      NA pre0_mod13_post0
-    14 0.00221  roc_auc binary     0.865     1      NA pre0_mod14_post0
-    15 0.00281  roc_auc binary     0.864     1      NA pre0_mod15_post0
-
-``` r
-#> # A tibble: 15 × 7
-#>     penalty .metric .estimator  mean     n std_err .config         
-#>       <dbl> <chr>   <chr>      <dbl> <int>   <dbl> <chr>           
-#>  1 0.0001   roc_auc binary     0.866     1      NA pre0_mod01_post0
-#>  2 0.000127 roc_auc binary     0.866     1      NA pre0_mod02_post0
-#>  3 0.000161 roc_auc binary     0.866     1      NA pre0_mod03_post0
-#>  4 0.000204 roc_auc binary     0.867     1      NA pre0_mod04_post0
-#>  5 0.000259 roc_auc binary     0.867     1      NA pre0_mod05_post0
-#>  6 0.000329 roc_auc binary     0.867     1      NA pre0_mod06_post0
-#>  7 0.000418 roc_auc binary     0.867     1      NA pre0_mod07_post0
-#>  8 0.000530 roc_auc binary     0.867     1      NA pre0_mod08_post0
-#>  9 0.000672 roc_auc binary     0.867     1      NA pre0_mod09_post0
-#> 10 0.000853 roc_auc binary     0.867     1      NA pre0_mod10_post0
-#> 11 0.00108  roc_auc binary     0.867     1      NA pre0_mod11_post0
-#> 12 0.00137  roc_auc binary     0.867     1      NA pre0_mod12_post0
-#> 13 0.00174  roc_auc binary     0.866     1      NA pre0_mod13_post0
-#> 14 0.00221  roc_auc binary     0.865     1      NA pre0_mod14_post0
-#> 15 0.00281  roc_auc binary     0.864     1      NA pre0_mod15_post0
+N15_data %>%
+  mutate(Context = factor(Context, levels = c("Residential", "Site Core", "Monumental"))) %>% 
+  ggplot(aes(x = Context, y = `δ15N`, fill = Context)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = 16, outlier.size = 2) +
+  geom_jitter(width = 0.15, alpha = 0.4, color = "black") + 
+  scale_fill_brewer(palette = "Set2") +
+  labs(
+    title = "Distribution of δ15N Isotope Values by Context at Caracol",
+    x = "Archaeological Context",
+    y = expression(paste(delta^{15}, "N Value (\u2030)")),
+    fill = "Context"
+  ) +
+  theme_minimal(base_size = 14) +
+  theme(
+    legend.position = "none", 
+    plot.title = element_text(face = "bold", hjust = 0.5),
+    panel.grid.minor = element_blank()
+  )
 ```
 
 <div id="fig-plot">
 
 ![](README_files/figure-commonmark/fig-plot-1.png)
 
-Figure 1: Tuning Curve
+Figure 1: A boxplot that looks at the relationship between the burial
+context of an individual and their δ¹⁵N isotope values.
 
 </div>
 
-In this step we are looking for which penalty values perform best in the
-model, with the goal of finding how many values we need for a good
-prediction.
+In <a href="#fig-plot" class="quarto-xref">Figure 1</a> we can see the
+relationship between δ¹⁵N and the burial context of individuals found at
+Caracol from the CAMBIO data. There is a clear distinction between the
+residential and monumental contexts where individuals in the monumental
+context tend to have higher δ¹⁵N levels, showing that these individuals
+had more access to δ¹⁵N rich foods like deer and peccary. This
+difference in animal protein consumption between monumental burials and
+residential burials shows that individuals, possibly elite, had higher
+access to animal protein, and could further show the possible control
+that elites had over food resources.
 
-``` r
-lr_best <- 
-  lr_res |> 
-  collect_metrics() |> 
-  arrange(penalty) |> 
-  slice(12)
-lr_best
-```
+What I hope the ML model will be able to do is to find the same
+patterns, that δ¹⁵N and δ¹³C have a strong correlation to burial
+context, and then be able to predict burial context based on that
+correlation. The boxplot here shows a lot of overlap between the
+residential and monumental contexts, as well as some outliers in the
+residential burials, which I hope the ML model can help make sense of.
+While this plot is only showing δ¹⁵N levels for individuals I still
+wonder if this will confuse the ML model or show that there is less of a
+distinction in access to animal protein between these burial contexts
+than previously thought.
 
-    # A tibble: 1 × 7
-      penalty .metric .estimator  mean     n std_err .config         
-        <dbl> <chr>   <chr>      <dbl> <int>   <dbl> <chr>           
-    1 0.00137 roc_auc binary     0.867     1      NA pre0_mod12_post0
+## Predictions
 
-``` r
-#> # A tibble: 1 × 7
-#>   penalty .metric .estimator  mean     n std_err .config         
-#>     <dbl> <chr>   <chr>      <dbl> <int>   <dbl> <chr>           
-#> 1 0.00137 roc_auc binary     0.867     1      NA pre0_mod12_post0
+My expected output will look like a scatter plot. The benchmark for my
+data will be for the ML model to do better than random guessing. Based
+on available information for the data at Caracol, there are 78
+individuals that either have residential or monumental listed as their
+burial context. Of these, 22 are listed as monumental and 56 as
+residential. By randomly guessing the burial context of these 78
+individuals I should be able to correctly guess the context 0.718 of the
+time, or 71.8% of the time. The ML model will have to predict the burial
+context at a higher rate than this in order to confirm that burial
+context can be predicted using the δ¹⁵N and δ¹³C levels of an
+individual.
 
-lr_auc <- 
-  lr_res |> 
-  collect_predictions(parameters = lr_best) |> 
-  roc_curve(children, .pred_children) |> 
-  mutate(model = "Logistic Regression")
+If my hypothesis is right, the output will look like a scatter plot with
+higher δ¹⁵N and δ¹³C values grouped together and lower values also
+grouped together, and the predictions of the ML should align with higher
+values being predicted as a monumental burial. The benchmark will show
+whether the ML model is predicting burial context better than random
+guessing alone.
 
-autoplot(lr_auc)
-```
+If my null hypothesis is right, the output will look like a scatter plot
+with no clear grouping and a lot of overlapping, and the benchmark will
+show that the ML model is no better at predicting burial context than
+random guessing would be.
 
-<div id="fig-curve">
-
-![](README_files/figure-commonmark/fig-curve-1.png)
-
-Figure 2: Model Performance
-
-</div>
-
-Here we selected a value in the previous plot that is close to where the
-curve starts to decline, showing a decline in model performance. We use
-this on the validation set of data to create this curve that shows us
-the performance of the model.
-
-In <a href="#fig-plot" class="quarto-xref">Figure 1</a> we can see that
-the model works best with smaller penalties, although there is not much
-of a difference until the far right, where the curve starts to drop.
-There is no single peak, which would be the best penalty value to work
-with for the test data, but we can still choose a good parameter to work
-with. For my own dataset, this will be helpful in identifying parameters
-for the isotope data that can then help make distinctions between the
-diets of various individuals.
-
-## How This Method Works
-
-1.  One row of data in this example is one hotel stay, including
-    information like how long the stay was and how much the room cost
-    per night. The main column used is arrival_date.
-2.  What we get is a plot that can give us the ideal penalty values to
-    use in the testing data.
-3.  This is a supervised method that is trained on known examples.
-4.  In this tutorial we use
-    <a href="#fig-curve" class="quarto-xref">Figure 2</a> to check if we
-    are getting good results or not.
-
-## My Data
-
-My data has 90 columns and 8,699 rows. One row is a single “Entry ID”
-which represents an isotopic measurement taken from an individual,
-although it should be noted that multiple isotope measurements from one
-individual each have their own row. The goal would be to train the model
-on the Carbon-13 and Nitrogen-15 columns to predict burial context,
-which has a separate column.
-
-## What would change for my archaeological data?
-
-The first thing that would need to be cleaned up is combining rows into
-a single individual, if more than one isotope analysis row is entered
-for them. Many things could possibly go wrong, with cleaning the data,
-and with the sample size for this specific area, Caracol, being fairly
-small compared to the broader dataset. Without ML an archaeologist might
-use a scatter plot and visually make a separation between residential
-and monumental contexts. Once separated they may find the mean and
-standard deviation for each group. Then test through various methods.
-
-## Sources
-
-Caruana, M. V., & Wilson, C. G. (2026). Identifying expert-made handaxes
-from the Amanzi Springs Acheulian site (South Africa) using elastic net
-multinomial logistic regression. Journal of Paleolithic Archaeology, 9,
-Article 25. doi.org Tidymodels. (n.d.). A predictive modeling case
-study. https://www.tidymodels.org/start/case-study/#first-model
+If my alternative explanation is right, the output will look like a
+scatter plot that has more groups in the lower values of δ¹⁵N and δ¹³C
+even when they are monumental burials, and the benchmark will show even
+monumental burials may be incorrectly classified as residential
+regardless of isotope levels.
