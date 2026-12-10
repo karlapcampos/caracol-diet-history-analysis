@@ -1,0 +1,8 @@
+"Metric","Majority-Class Baseline","Regularized Logistic Regression","Difference"
+"Accuracy","0.714285714285714","0.695652173913043","-0.0186335403726708"
+"ROC AUC","0.5","0.5","0"
+"Cohen's Kappa","0","0","0"
+"Log Loss","0.336472236621213","0.988232953637342","0.651760717016129"
+"Majority Class","Residential","Residential (all predictions)","—"
+"Majority Class % (full data)","71.4%","69.6%","-1.9%"
+"Majority Class % (test set)","69.6%","69.6%","0.0%"

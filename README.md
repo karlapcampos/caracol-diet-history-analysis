@@ -33,6 +33,7 @@ the final text.
 library(dplyr)
 ```
 
+
     Attaching package: 'dplyr'
 
     The following objects are masked from 'package:stats':
@@ -79,7 +80,7 @@ library(tidyverse)
 
     ── Attaching core tidyverse packages ──────────────────────── tidyverse 2.0.0 ──
     ✔ forcats   1.0.1     ✔ readr     2.2.0
-    ✔ ggplot2   4.0.3     ✔ stringr   1.6.0
+    ✔ ggplot2   4.0.4     ✔ stringr   1.6.0
     ✔ lubridate 1.9.5     ✔ tibble    3.3.1
     ✔ purrr     1.2.2     ✔ tidyr     1.3.2
     ── Conflicts ────────────────────────────────────────── tidyverse_conflicts() ──
@@ -94,7 +95,7 @@ Caracol_data <- suppressWarnings(
 
 N15_data <- Caracol_data %>%
   select(`Context`, `δ15N`) %>%
-  slice(853:857, 918:1002) %>%
+  slice(853:867, 918:1002) %>%
   filter(!is.na(`δ15N`), !is.na(`Context`)) %>%
   filter(`Context` %in% c("Residential", "Monumental", "Site Core"))
 
@@ -121,6 +122,7 @@ N15_data %>%
 <div id="fig-plot">
 
 ![](README_files/figure-commonmark/fig-plot-1.png)
+
 
 Figure 1: A boxplot that looks at the relationship between the burial
 context of an individual and their δ¹⁵N isotope values.
@@ -180,3 +182,248 @@ scatter plot that has more groups in the lower values of δ¹⁵N and δ¹³C
 even when they are monumental burials, and the benchmark will show even
 monumental burials may be incorrectly classified as residential
 regardless of isotope levels.
+
+``` r
+source("caracol_logistic_regression.R")
+```
+
+    ── Attaching packages ────────────────────────────────────── tidymodels 1.5.0 ──
+
+    ✔ broom        1.0.13     ✔ rsample      1.3.2 
+    ✔ dials        1.4.5      ✔ tailor       0.1.0 
+    ✔ infer        1.1.0      ✔ tune         2.1.0 
+    ✔ modeldata    1.6.0      ✔ workflows    1.3.0 
+    ✔ parsnip      1.7.0      ✔ workflowsets 1.1.1 
+    ✔ recipes      1.4.0      ✔ yardstick    1.5.0 
+
+    ── Conflicts ───────────────────────────────────────── tidymodels_conflicts() ──
+    ✖ scales::discard() masks purrr::discard()
+    ✖ dplyr::filter()   masks stats::filter()
+    ✖ recipes::fixed()  masks stringr::fixed()
+    ✖ dplyr::lag()      masks stats::lag()
+    ✖ yardstick::spec() masks readr::spec()
+    ✖ recipes::step()   masks stats::step()
+
+    New names:
+    • `± error` -> `± error...33`
+    • `± error` -> `± error...35`
+    • `± error` -> `± error...37`
+    • `± error` -> `± error...39`
+    • `± error` -> `± error...41`
+    • `± error` -> `± error...44`
+    • `± error` -> `± error...73`
+    • `± error` -> `± error...76`
+
+    Data dimensions: 84 3 
+    Context counts:
+
+    Residential  Monumental 
+             60          24 
+
+
+    Training set: 50 
+    Validation set: 11 
+    Test set: 23 
+    Train+Val combined: 61 
+
+    Training proportions:
+    # A tibble: 2 × 3
+      Context         n  prop
+      <fct>       <int> <dbl>
+    1 Residential    36  0.72
+    2 Monumental     14  0.28
+
+    Test proportions:
+    # A tibble: 2 × 3
+      Context         n  prop
+      <fct>       <int> <dbl>
+    1 Residential    16 0.696
+    2 Monumental      7 0.304
+
+    Tuning grid:
+    # A tibble: 100 × 2
+        penalty mixture
+          <dbl>   <dbl>
+     1 0.0001         0
+     2 0.000278       0
+     3 0.000774       0
+     4 0.00215        0
+     5 0.00599        0
+     6 0.0167         0
+     7 0.0464         0
+     8 0.129          0
+     9 0.359          0
+    10 1              0
+    # ℹ 90 more rows
+
+![](README_files/figure-commonmark/unnamed-chunk-2-1.png)
+
+
+    Best parameters:
+    # A tibble: 1 × 3
+      penalty mixture .config          
+        <dbl>   <dbl> <chr>            
+    1   0.359   0.556 pre0_mod086_post0
+
+    Test set metrics:
+    # A tibble: 4 × 3
+      .metric     .estimator .estimate
+      <chr>       <chr>          <dbl>
+    1 accuracy    binary         0.696
+    2 kap         binary         0    
+    3 mn_log_loss binary         0.988
+    4 roc_auc     binary         0.5  
+
+    Confusion matrix:
+                 Truth
+    Prediction    Residential Monumental
+      Residential          16          7
+      Monumental            0          0
+
+![](README_files/figure-commonmark/unnamed-chunk-2-2.png)
+
+![](README_files/figure-commonmark/unnamed-chunk-2-3.png)
+
+![](README_files/figure-commonmark/unnamed-chunk-2-4.png)
+
+
+    Baseline accuracy (majority class): 0.714 
+    Test accuracy: 0.696 
+    Improvement over baseline: -0.019 
+
+    --- Analysis complete ---
+    Outputs saved to output/
+
+## Methods
+
+The machine learning method that I used is a regularized logistic
+regression classifier with the following packages: tidymodels, readxl,
+ggplot2, and dplyr. In 2024, Tarrant et al. used a logistic regression
+model on unidentified human remains in British Columbia to see if it
+could classify them into modern/forensic, historical, or archaeological.
+Their model was able to find a separation between modern and
+archaeological remains as shown in their Figure 3 plot, although
+historical and modern remains group together, as seen in their Figure 4
+plot. The key input variables from my data are columns AF and AH, which
+are the δ¹³C and δ¹⁵N isotope values respectively. The data was split
+into training, validation, and test data in a 60%/15%/25% split, as is
+suggested by the tutorial I followed. My benchmark is 71.4% which is the
+likelihood that any given burial is a residential burial if you were to
+randomly guess. This is calculated by dividing the greater of the two
+possible contexts, residential, which is 60, by the total of my dataset,
+which is 84.
+
+Sources for this section: CAMBIO human isotopic dataset - Pandora.
+(2025). Pandoradata.Earth.
+https://pandoradata.earth/dataset/cambio-human-isotopic-dataset Tarrant,
+D., Yazedjian, L., Hepburn, J., Fonseca, S., Talamo, S., & Richards, M.
+(2024). The use of dietary isotopes as a preliminary step in the death
+investigation of unidentified skeletal human remains in British
+Columbia, Canada. Journal of Forensic Sciences.
+https://doi.org/10.1111/1556-4029.15653
+
+## Results
+
+``` r
+library(readr)
+library(knitr)
+
+benchmark_comparison <- read_csv("output/benchmark_comparison.csv")
+```
+
+    Rows: 7 Columns: 4
+    ── Column specification ────────────────────────────────────────────────────────
+    Delimiter: ","
+    chr (4): Metric, Majority-Class Baseline, Regularized Logistic Regression, D...
+
+    ℹ Use `spec()` to retrieve the full column specification for this data.
+    ℹ Specify the column types or set `show_col_types = FALSE` to quiet this message.
+
+``` r
+kable(head(benchmark_comparison, 10))
+```
+
+<div id="tbl-benchmark">
+
+Table 1: Benchmark Comparison
+
+<div class="cell-output-display">
+
+| Metric | Majority-Class Baseline | Regularized Logistic Regression | Difference |
+|:---|:---|:---|:---|
+| Accuracy | 0.714285714285714 | 0.695652173913043 | -0.0186335403726708 |
+| ROC AUC | 0.5 | 0.5 | 0 |
+| Cohen’s Kappa | 0 | 0 | 0 |
+| Log Loss | 0.336472236621213 | 0.988232953637342 | 0.651760717016129 |
+| Majority Class | Residential | Residential (all predictions) | — |
+| Majority Class % (full data) | 71.4% | 69.6% | -1.9% |
+| Majority Class % (test set) | 69.6% | 69.6% | 0.0% |
+
+</div>
+
+</div>
+
+<a href="#tbl-benchmark" class="quarto-xref">Table 1</a> shows the
+comparison of my regularized logistic regression classifier to my
+benchmark. It shows how my ML model is making predictions well below my
+benchmark, meaning it is no better than random guessing at predicting
+burial context.
+
+``` r
+knitr::include_graphics("output/isotope_distributions.png")
+```
+
+<div id="fig-boxplot">
+
+![](output/isotope_distributions.png)
+
+
+Figure 2: A boxplot showing both δ¹³C and δ¹⁵N isotope values of all
+burials in my dataset.
+
+</div>
+
+In <a href="#fig-boxplot" class="quarto-xref">Figure 2</a> we see the
+δ¹³C and δ¹⁵N isotope values of all burials side by side. My first look,
+<a href="#fig-plot" class="quarto-xref">Figure 1</a>, was a boxplot of
+δ¹⁵N isotopes that showed no difference in the isotope data, which
+correlates with diet, between residential and monumental burials. This
+new boxplot adds the δ¹³C isotopes which shows the same thing as the
+δ¹⁵N isotope boxplot showed, which is that there is no difference in
+diet between the residential and monumental burials.
+
+``` r
+knitr::include_graphics("output/decision_boundary.png")
+```
+
+<div id="fig-decision-boundary">
+
+![](output/decision_boundary.png)
+
+
+Figure 3: The decision boundary created by my logistic regression
+classifier.
+
+</div>
+
+<a href="#fig-decision-boundary" class="quarto-xref">Figure 3</a> shows
+that there is no clustering of residential or monumental burials,
+something we would expect to see if there was a difference between the
+isotope values of different burial contexts. The purple background
+further supports this, as it would not be a single color over the entire
+background if there was a detectable difference between the δ¹³C and
+δ¹⁵N isotope values of different burial contexts. The P(Monumental) on
+<a href="#fig-decision-boundary" class="quarto-xref">Figure 3</a> shows
+that my regularized logistic regression classifier did learn that 20-30%
+of the burials are monumental, while 70-80% are residential.
+
+My models output falls below the benchmark that I set. This result
+aligns most with my null hypothesis. My null hypothesis stated that my
+ML model would fail to classify burials because of a lack of correlation
+between diet and burial context, meaning there is no difference in the
+diets of individuals buried in residential and monumental contexts. One
+thing that I will look at before the final report is whether an
+unregularized logistic regression classifier might give me a slightly
+different conclusion, or not. The Nemotron Ultra AI suggested that I try
+a standard logistic regression to see if there are any detectable
+differences at all, even if they are small or subtle.

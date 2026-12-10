@@ -51,7 +51,7 @@ Caracol_data <- suppressWarnings(
 
 N15_data <- Caracol_data %>%
   select(`Context`, `δ15N`) %>%
-  slice(853:857, 918:1002) %>%
+  slice(853:867, 918:1002) %>%
   filter(!is.na(`δ15N`), !is.na(`Context`)) %>%
   filter(`Context` %in% c("Residential", "Monumental", "Site Core"))
 
@@ -88,5 +88,53 @@ If my hypothesis is right, the output will look like a scatter plot with higher 
 If my null hypothesis is right, the output will look like a scatter plot with no clear grouping and a lot of overlapping, and the benchmark will show that the ML model is no better at predicting burial context than random guessing would be.
 
 If my alternative explanation is right, the output will look like a scatter plot that has more groups in the lower values of δ¹⁵N and δ¹³C even when they are monumental burials, and the benchmark will show even monumental burials may be incorrectly classified as residential regardless of isotope levels.
+
+```{r}
+source("caracol_logistic_regression.R")
+```
+
+## Methods
+The machine learning method that I used is a regularized logistic regression classifier with the following packages: tidymodels, readxl, ggplot2, and dplyr. In 2024, Tarrant et al. used a logistic regression model on unidentified human remains in British Columbia to see if it could classify them into modern/forensic, historical, or archaeological. Their model was able to find a separation between modern and archaeological remains as shown in their Figure 3 plot, although historical and modern remains group together, as seen in their Figure 4 plot. The key input variables from my data are columns AF and AH, which are the δ¹³C and δ¹⁵N isotope values respectively. The data was split into training, validation, and test data in a 60%/15%/25% split, as is suggested by the tutorial I followed. My benchmark is 71.4% which is the likelihood that any given burial is a residential burial if you were to randomly guess. This is calculated by dividing the greater of the two possible contexts, residential, which is 60, by the total of my dataset, which is 84.
+
+Sources for this section:
+CAMBIO human isotopic dataset - Pandora. (2025). Pandoradata.Earth. https://pandoradata.earth/dataset/cambio-human-isotopic-dataset
+Tarrant, D., Yazedjian, L., Hepburn, J., Fonseca, S., Talamo, S., & Richards, M. (2024). The use of dietary isotopes as a preliminary step in the death investigation of unidentified skeletal human remains in British Columbia, Canada. Journal of Forensic Sciences. https://doi.org/10.1111/1556-4029.15653
+
+
+## Results
+
+```{r}
+#| label: tbl-benchmark
+#| tbl-cap: "Benchmark Comparison"
+
+library(readr)
+library(knitr)
+
+benchmark_comparison <- read_csv("output/benchmark_comparison.csv")
+
+
+kable(head(benchmark_comparison, 10))
+
+```
+
+@tbl-benchmark shows the comparison of my regularized logistic regression classifier to my benchmark. It shows how my ML model is making predictions well below my benchmark, meaning it is no better than random guessing at predicting burial context.
+
+```{r}
+#| label: fig-boxplot
+#| fig-cap: "A boxplot showing both δ¹³C and δ¹⁵N isotope values of all burials in my dataset."
+knitr::include_graphics("output/isotope_distributions.png")
+```
+
+In @fig-boxplot we see the δ¹³C and δ¹⁵N isotope values of all burials side by side. My first look, @fig-plot, was a boxplot of δ¹⁵N isotopes that showed no difference in the isotope data, which correlates with diet, between residential and monumental burials. This new boxplot adds the δ¹³C isotopes which shows the same thing as the δ¹⁵N isotope boxplot showed, which is that there is no difference in diet between the residential and monumental burials.
+
+```{r}
+#| label: fig-decision-boundary
+#| fig-cap: "The decision boundary created by my logistic regression classifier."
+knitr::include_graphics("output/decision_boundary.png")
+```
+
+@fig-decision-boundary shows that there is no clustering of residential or monumental burials, something we would expect to see if there was a difference between the isotope values of different burial contexts. The purple background further supports this, as it would not be a single color over the entire background if there was a detectable difference between the δ¹³C and δ¹⁵N isotope values of different burial contexts. The P(Monumental) on @fig-decision-boundary shows that my regularized logistic regression classifier did learn that 20-30% of the burials are monumental, while 70-80% are residential.
+
+My models output falls below the benchmark that I set. This result aligns most with my null hypothesis. My null hypothesis stated that my ML model would fail to classify burials because of a lack of correlation between diet and burial context, meaning there is no difference in the diets of individuals buried in residential and monumental contexts. One thing that I will look at before the final report is whether an unregularized logistic regression classifier might give me a slightly different conclusion, or not. The Nemotron Ultra AI suggested that I try a standard logistic regression to see if there are any detectable differences at all, even if they are small or subtle.
 
 
