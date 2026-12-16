@@ -1,6 +1,10 @@
 ---
 title: "README"
 format: gfm
+execute:
+  echo: false
+  warning: false
+  message: false
 ---
 
 
@@ -18,7 +22,8 @@ I hypothesize that there are elevated values of δ¹³C and δ¹⁵N isotopes (m
 
 
 ```{r}
-#| echo: false
+#| label: setup
+#| include: false
 # all packages needed
 library(tidymodels) # Core ML workflow: recipes, parsnip, rsample, tune, yardstick, workflows, broom
 library(themis)     # Class-imbalance resampling: step_upsample()
