@@ -2,25 +2,31 @@
 title: "README"
 format: gfm
 ---
+# δ¹³C and δ¹⁵N Isotope Values Alone Are Insufficient Predictors For Burial Context: A Logistic Regression Analysis Of Caracol, Belize
 
-## Hypothesis
-1. Hypothesis: There are elevated values of δ¹³C and δ¹⁵N isotopes (maize and meat protein) in monumental burials at Caracol, Belize, compared to residential burials. Using these distinct isotopic values can accurately classify the burial context of an individual.
+## Abstract
+Social inequality in ancient Maya cities like Caracol, Belize, is often studied through stable carbon (13C) and nitrogen (15N) isotope analysis of human bone collagen to detect differences in maize and protein consumption. Using 84 monumental and residential burials from the CAMBIO Humans database, this project tests whether a regularized logistic regression classifier that has been validated via stratified 5-fold cross-validation and 1,000 bootstraps can classify burial context from isotopic signatures alone. While 15N acts as the primary predictor and the model achieves 71%–74% balanced accuracy (surpassing the 50% balanced baseline), it fails to exceed the 71.4% raw accuracy threshold. Substantial isotopic overlap limits reliable single-burial classification without larger datasets or additional proxies, though it does reflect Caracol’s complex agricultural access and potential post-mortem diagenesis.
 
-2. Null hypothesis: A regularized logistic regression model using only bone collagen δ¹³C and δ¹⁵N values will fail to classify individual burial contexts into residential or monumental at Caracol, Belize, due to a lack of relationship between diet and burial context.
+## Introduction
+The questions of community and complexity are considered some of the grand challenges in archaeology (Kintigh et al., 2014). How do major urban centers arise? And what are the ways in which we can uncover the inequalities of such complex centers? One possible way to differentiate food access across a city is through δ13C and δ15N isotope analysis on bone collagen (White et al., 2001). This type of analysis could be very helpful within the Maya area of Mesoamerica, as Maya cities have highly stratified systems. Previous research has shown that there is a difference in isotope values between elite individuals living within palaces and those living outside of palaces (Chase et al., 2001). The Maya city of Caracol, Belize, is one of the cities that has yielded isotope values for both monumental and residential burials with clear differences in food access, even leading to the term “palace diet” for those individuals who had better diets within monumental burials (Chase & Chase, 2001). With this evidence in mind, my project aims to see if it is possible for a machine learning model to use δ13C and δ15N isotope values from Caracol to predict if a given burial is monumental or residential. The scope of this project focuses on burials at Caracol, but if successful, it could become a useful tool to predict burials in other cities across the Maya region. 
 
-3. Alternative explanation: A process that can alter the post-mortem δ¹³C isotope value of a sample is diagenesis, which can deplete δ¹³C through degradation of the bone collagen and the introduction of external soil carbon. This process would lower δ¹³C values to mimic lower maize consumption, which could lead a logistic regression model to misclassify a monumental burial as residential.
-
-I used Google's LLM Gemini to help me translate the variables and the relationship between them into a testable hypothesis, as well as to edit the final text.
+I hypothesize that there are elevated values of δ¹³C and δ¹⁵N isotopes (maize and meat protein) in monumental burials at Caracol, Belize, compared to residential burials. Using these distinct isotopic values can accurately classify the burial context of an individual. If there is no correlation between isotope values and burial context, then a regularized logistic regression model using only bone collagen δ¹³C and δ¹⁵N values will fail to classify individual burial contexts as residential or monumental. A possible alternate explanation for lower δ¹³C values, especially in monumental burials where higher values are expected, is a process called diagenesis. This can deplete δ¹³C after death through degradation of the bone collagen and the introduction of external soil carbon, which could lead a logistic regression model to misclassify a monumental burial as residential. To check that my model can predict burial context better than random guessing, its raw accuracy benchmark is 71.4%, though the balanced accuracy benchmark is 50%.
 
 
-## Variables
 ```{r}
-# Importing the CAMBIO data
+#| echo: false
+# all packages needed
+library(tidymodels) # Core ML workflow: recipes, parsnip, rsample, tune, yardstick, workflows, broom
+library(themis)     # Class-imbalance resampling: step_upsample()
+library(glmnet)     # Engine for regularized logistic regression (L1/L2/Elastic Net)
+library(readxl)     # Importing CAMBIO Excel file: read_xlsx()
+library(dplyr)      # Data wrangling: filter(), select(), mutate(), group_by(), summarise()
+library(tidyr)      # Reshaping & unnesting: pivot_longer(), unnest()
+library(purrr)      # Mapping bootstrap fits across 1,000 resamples: map()
+library(ggplot2)    # All exploratory, tuning, ROC, S-curve, bootstrap CI, and contour plots
+library(gridExtra)  # Side-by-side univariate probability plot layout: arrangeGrob()
 
-# packages needed
-library(dplyr)
-library(readxl)
-
+# Importing data
 Caracol_data <- suppressWarnings(
   read_xlsx("data/cambio_humans_v.-1.3.xlsx", .name_repair = "minimal")
 ) 
@@ -32,19 +38,559 @@ isotope_data <- Caracol_data %>%
 
 ```
 
-There are three key variables needed from the data to test my hypothesis. The main variables are the δ¹³C and δ¹⁵N isotope values for each Entry ID and the "Context" variable which tells us the actual burial context of the Entry ID. With the "Context" being a known variable that I hope the ML can be trained to predict based off the isotope values.
 
-The least convincing variable in this dataset is the "Context" as there is no simple binary, but multiple descriptors possible. The CAMBIO researchers have standardized the descriptions across all data, but the original data is pulled from various sources so it is possible that the contexts are oversimplified or not perfectly represented in the CAMBIO data.
+## Materials and methods
+### Data
+My data comes from the CAMBIO Humans database, but concentrates on the 85 burials from Caracol that have residential or monumental as their context. I excluded 15 burials whose context is reported as “site core”, as this class is between residential and monumental spatially and has isotope values that could be read as either residential or monumental. Out of 85 total burials, 25 are monumental, and 60 are residential, although 2 of the monumental individuals have identical burial IDs and δ¹³C and δ¹⁵N values, so I have counted them as a single individual for this project, bringing my total down to 84. The limitations here are the small size of my dataset and the heavy class imbalance.
+
+### Variables
+My key variables are the δ¹³C and δ¹⁵N values for each burial. δ¹³C in bone collagen is representative of plant foods in an individual's diet, with C4 plants, like maize, giving higher values than other C3 plants. δ¹⁵N in bone collagen is an indication of protein consumption, often of meats like deer or peccary.
+
+### Method
+The machine learning method that I used is a regularized logistic regression classifier, combined with k-fold cross-validation and bootstrapping, with the following packages: tidymodels, readxl, ggplot2, and dplyr. In 2024, Tarrant et al. used a logistic regression model on unidentified human remains in British Columbia to see if it could classify them into modern/forensic, historical, or archaeological. Their model was able to find a separation between modern and archaeological remains, as shown in their Figure 3 plot, although historical and modern remains group together, as seen in their Figure 4 plot. This machine learning method works well for my data because it is well suited to small datasets and low input variables. The main outputs are a decision boundary and a logistic regression curve.
+
+### Validation
+In my first run of this machine learning method, I did not have k-fold cross-validation or bootstrapping, so on a second run, I added a stratified 5-fold cross-validation as well as 1,000 stratified bootstraps during resampling to help with the small and imbalanced dataset. My first run also split my data into 60%/15%/25% for training, validation, and testing, respectively. However, for my second run, I used a 75% training and 25% test split, eliminating the need to select a 15% validation set. The second run is tuned to L1, L2, and Elastic Net penalties, with the console using whichever has the better parameters, and all predictors were standardized.
 
 
-## A first look without machine learning
 ```{r}
-#| label: fig-plot
+#| echo: false
+# ==============================================================================
+# Caracol Burial Context Classification using Regularized Logistic Regression
+# Predicts Residential (n = 60) vs. Monumental (n = 24) burial context from δ¹³C and δ¹⁵N
+# Uses Repeated Stratified 5-Fold CV + Inside-Fold Bootstrap Upsampling
+# ==============================================================================
+
+
+# Ensure output directory exists so ggsave() / saveRDS() never fail
+if (!dir.exists("output")) dir.create("output")
+
+# ------------------------------------------------------------------------------
+# 1. Load and Prepare CAMBIO Data (Rows 918–1002)
+# ------------------------------------------------------------------------------
+caracol_raw <- suppressWarnings(
+  read_xlsx("data/cambio_humans_v.-1.3.xlsx", .name_repair = "unique")
+)
+
+caracol_data <- caracol_raw %>%
+  slice(918:1002) %>%
+  select(Context, `δ13C`, `δ15N`) %>%
+  filter(!is.na(Context), !is.na(`δ13C`), !is.na(`δ15N`)) %>%
+  filter(Context %in% c("Residential", "Monumental")) %>%
+  mutate(Context = factor(Context, levels = c("Residential", "Monumental")))
+
+cat("Data dimensions:", dim(caracol_data), "\n")
+cat("Context counts:\n")
+print(table(caracol_data$Context))
+
+# ------------------------------------------------------------------------------
+# 2. Exploratory Isotope Distributions by Burial Context
+# ------------------------------------------------------------------------------
+p_dist <- caracol_data %>%
+  tidyr::pivot_longer(cols = c(`δ13C`, `δ15N`), names_to = "isotope", values_to = "value") %>%
+  ggplot(aes(x = Context, y = value, fill = Context)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = 16, outlier.size = 2) +
+  geom_jitter(width = 0.15, alpha = 0.4, color = "black") +
+  facet_wrap(~isotope, scales = "free_y", labeller = labeller(
+    isotope = c(`δ13C` = expression(delta^{13}*C~"(‰)"), `δ15N` = expression(delta^{15}*N~"(‰)"))
+  )) +
+  scale_fill_brewer(palette = "Set2") +
+  labs(
+    title = "Isotope Distributions by Burial Context at Caracol",
+    x = "Burial Context", y = "Isotope Value (‰)"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(legend.position = "none", plot.title = element_text(face = "bold", hjust = 0.5))
+
+ggsave("output/isotope_distributions.png", p_dist, width = 8, height = 5, dpi = 300)
+print(p_dist)
+
+# ------------------------------------------------------------------------------
+# 3. Stratified Train / Holdout Test Split (75% Train / 25% Test)
+# ------------------------------------------------------------------------------
+set.seed(123)
+splits <- initial_split(
+  caracol_data,
+  strata = Context,
+  prop = 0.75
+)
+
+train_data <- training(splits) # ~63 burials (~45 Residential, ~18 Monumental)
+test_data  <- testing(splits)  # ~21 burials (~15 Residential, ~6 Monumental)
+
+cat("\nTraining set:", nrow(train_data), "\n")
+cat("Test set:", nrow(test_data), "\n")
+
+cat("\nTraining proportions:\n")
+print(train_data %>% count(Context) %>% mutate(prop = n / sum(n)))
+cat("\nTest proportions:\n")
+print(test_data %>% count(Context) %>% mutate(prop = n / sum(n)))
+
+# ------------------------------------------------------------------------------
+# 4. Repeated Stratified 5-Fold Cross-Validation on Training Set
+# ------------------------------------------------------------------------------
+# 5 folds x 10 repeats = 50 resamples; keeps exact Residential:Monumental ratio in each fold
+set.seed(2026)
+cv_folds <- vfold_cv(
+  train_data,
+  v = 5,
+  repeats = 10,
+  strata = Context
+)
+
+# ------------------------------------------------------------------------------
+# 5. Model Specification, Preprocessing Recipe (Inside-Fold Upsampling), & Workflow
+# ------------------------------------------------------------------------------
+lr_mod <- logistic_reg(penalty = tune(), mixture = tune()) %>%
+  set_engine("glmnet") %>%
+  set_mode("classification")
+
+# step_upsample() resamples Monumental burials with replacement ONLY inside training folds
+lr_recipe <- recipe(Context ~ `δ13C` + `δ15N`, data = train_data) %>%
+  step_normalize(all_predictors()) %>%
+  step_zv(all_predictors()) %>%
+  step_upsample(Context, over_ratio = 1, seed = 2026)
+
+lr_workflow <- workflow() %>%
+  add_model(lr_mod) %>%
+  add_recipe(lr_recipe)
+
+# ------------------------------------------------------------------------------
+# 6. Hyperparameter Tuning Grid (Penalty + Mixture)
+# ------------------------------------------------------------------------------
+lr_grid <- grid_regular(
+  penalty(range = c(-4, 0)),  # 10^-4 to 10^0
+  mixture(range = c(0, 1)),   # 0 = ridge, 1 = lasso
+  levels = 10
+)
+
+# event_level = "second" ensures Monumental (level 2) is treated as the target class
+lr_res <- lr_workflow %>%
+  tune_grid(
+    resamples = cv_folds,
+    grid = lr_grid,
+    control = control_grid(save_pred = TRUE),
+    metrics = metric_set(roc_auc, pr_auc, bal_accuracy, accuracy),
+    eval_time = NULL
+  )
+
+# ------------------------------------------------------------------------------
+# 7. Plot Cross-Validated Tuning Curve
+# ------------------------------------------------------------------------------
+p_tune <- lr_res %>%
+  collect_metrics() %>%
+  filter(.metric == "roc_auc") %>%
+  ggplot(aes(x = penalty, y = mean, color = factor(mixture))) +
+  geom_point() +
+  geom_line() +
+  scale_x_log10() +
+  labs(
+    title = "CV Tuning Results: ROC AUC by Penalty and Mixture",
+    x = "Penalty (log scale)", y = "Mean CV ROC AUC", color = "Mixture\n(0=Ridge, 1=Lasso)"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(plot.title = element_text(face = "bold", hjust = 0.5))
+
+ggsave("output/tuning_curve.png", p_tune, width = 8, height = 5, dpi = 300)
+print(p_tune)
+
+# ------------------------------------------------------------------------------
+# 8. Select Best Parameters & Inspect Cross-Validated Performance
+# ------------------------------------------------------------------------------
+best_params <- lr_res %>%
+  select_best(metric = "bal_accuracy")
+
+cat("\nBest parameters (selected by Balanced Accuracy):\n")
+print(best_params)
+
+cv_summary <- lr_res %>%
+  collect_metrics() %>%
+  inner_join(best_params, by = c("penalty", "mixture"))
+
+cat("\nCross-validated metrics across 50 resamples:\n")
+print(cv_summary %>% select(.metric, mean, std_err))
+
+# ------------------------------------------------------------------------------
+# 9. Finalize Workflow & Fit on Full Training Set
+# ------------------------------------------------------------------------------
+final_workflow <- lr_workflow %>%
+  finalize_workflow(best_params)
+
+final_fit <- final_workflow %>%
+  fit(data = train_data)
+
+cat("\nFinalized Model Coefficients (Standardized Predictors):\n")
+print(final_fit %>% extract_fit_parsnip() %>% tidy())
+
+# ------------------------------------------------------------------------------
+# 10. Evaluate on Holdout Test Set
+# ------------------------------------------------------------------------------
+test_pred <- final_fit %>%
+  predict(new_data = test_data, type = "prob") %>%
+  bind_cols(final_fit %>% predict(new_data = test_data, type = "class")) %>%
+  bind_cols(test_data %>% select(Context))
+
+test_metrics <- test_pred %>%
+  metric_set(roc_auc, pr_auc, bal_accuracy, accuracy, sens, spec)(
+    truth = Context,
+    estimate = .pred_class,
+    .pred_Monumental,
+    event_level = "second"
+  )
+
+cat("\nHoldout test set metrics:\n")
+print(test_metrics)
+
+conf_mat_res <- test_pred %>%
+  conf_mat(truth = Context, estimate = .pred_class)
+
+cat("\nHoldout confusion matrix:\n")
+print(conf_mat_res)
+
+# ------------------------------------------------------------------------------
+# 11. ROC Curve on Holdout Test Set
+# ------------------------------------------------------------------------------
+roc_data <- test_pred %>%
+  roc_curve(truth = Context, .pred_Monumental, event_level = "second") %>%
+  mutate(model = "Regularized Logistic Regression")
+
+p_roc <- autoplot(roc_data) +
+  labs(title = "ROC Curve on Holdout Test Set") +
+  theme_minimal(base_size = 12) +
+  theme(plot.title = element_text(face = "bold", hjust = 0.5))
+
+ggsave("output/roc_curve.png", p_roc, width = 6, height = 6, dpi = 300)
+print(p_roc)
+
+
+```
+
+
+```{r}
+#| echo: false
+#| label: fig-decision-boundary
+#| fig-cap: "The decision boundary created by my logistic regression showing the overlap between isotope values of residential and monumental burials."
+# ------------------------------------------------------------------------------
+# 12. Decision Boundary Visualization (δ¹³C vs. δ¹⁵N)
+# ------------------------------------------------------------------------------
+x_range <- range(caracol_data$`δ13C`)
+y_range <- range(caracol_data$`δ15N`)
+grid_df <- expand.grid(
+  `δ13C` = seq(x_range[1], x_range[2], length.out = 100),
+  `δ15N` = seq(y_range[1], y_range[2], length.out = 100)
+)
+
+grid_pred <- final_fit %>%
+  predict(new_data = grid_df, type = "prob") %>%
+  bind_cols(grid_df)
+
+p_boundary <- ggplot() +
+  geom_contour_filled(
+    data = grid_pred,
+    aes(x = `δ13C`, y = `δ15N`, z = .pred_Monumental),
+    breaks = seq(0, 1, by = 0.1),
+    alpha = 0.3
+  ) +
+  geom_point(
+    data = caracol_data,
+    aes(x = `δ13C`, y = `δ15N`, color = Context, shape = Context),
+    size = 3, alpha = 0.8
+  ) +
+  scale_color_brewer(palette = "Set2") +
+  labs(
+    title = "Decision Boundary: Caracol Burial Context Prediction",
+    x = expression(delta^{13}*C~"(‰)"),
+    y = expression(delta^{15}*N~"(‰)"),
+    color = "Context", shape = "Context", fill = "P(Monumental)"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(plot.title = element_text(face = "bold", hjust = 0.5))
+
+ggsave("output/decision_boundary.png", p_boundary, width = 8, height = 6, dpi = 300)
+print(p_boundary)
+
+# ------------------------------------------------------------------------------
+# 13. Baseline Comparison & Save Outputs
+# ------------------------------------------------------------------------------
+baseline_acc <- max(prop.table(table(caracol_data$Context)))
+test_accuracy <- test_metrics %>% filter(.metric == "accuracy") %>% pull(.estimate)
+test_bal_acc  <- test_metrics %>% filter(.metric == "bal_accuracy") %>% pull(.estimate)
+
+cat("\nMajority-class baseline accuracy:", round(baseline_acc, 3), "\n")
+cat("Holdout raw accuracy:", round(test_accuracy, 3), "\n")
+cat("Holdout balanced accuracy (vs. 0.500 random baseline):", round(test_bal_acc, 3), "\n")
+
+saveRDS(final_fit, "output/caracol_logistic_model.rds")
+write.csv(test_pred, "output/test_predictions.csv", row.names = FALSE)
+
+cat("\n--- Analysis complete ---\n")
+cat("Outputs saved to output/\n")
+```
+
+
+## Results
+### There is an overlap in isotopic values between residential and monumental burials.
+Although there is a difference in isotope values between residential and monumental burials, there is also clear overlap in the values of many burials. We can see this in @fig-decision-boundary, which shows the decision boundary for the cross-validated logistic regression. Here we see the exact band, or line, where the model switches from predicting a burial as residential to monumental. This border sits between the (0.4, 0.5] band and the (0.5, 0.6] band. The slope of the bands also shows us the different weight that each isotope value carries in predicting burial context. The rapid change along the y-axis shows that δ¹⁵N is the driving predictor for burial context, with monumental burials generally having higher δ¹⁵N values than residential burials. In contrast, the shallow slope along the x-axis shows that δ¹³C is a secondary predictor, with monumental burials showing moderately higher δ¹³C values as opposed to residential burials.
+
+
+```{r}
+#| echo: false
+# ------------------------------------------------------------------------------
+# 14. Stratified Bootstrap 95% Confidence Intervals for δ¹³C and δ¹⁵N Coefficients
+# ------------------------------------------------------------------------------
+set.seed(2026)
+
+# Generate 1,000 stratified bootstrap resamples across the full 84 Caracol burials
+# (Each resample draws 60 Residential and 24 Monumental burials with replacement)
+boot_splits <- bootstraps(
+  caracol_data,
+  times = 1000,
+  strata = Context
+)
+
+# Helper function: fits final_workflow (including step_normalize + step_upsample)
+# inside each bootstrap resample and extracts standardized log-odds coefficients
+extract_boot_coefs <- function(split) {
+  boot_sample <- analysis(split)
+  fit_boot <- fit(final_workflow, data = boot_sample)
+  
+  fit_boot %>%
+    extract_fit_parsnip() %>%
+    tidy() %>%
+    select(term, estimate)
+}
+
+cat("\nRunning 1,000 stratified bootstraps for coefficient 95% CIs...\n")
+
+boot_coefs <- boot_splits %>%
+  mutate(coefs = purrr::map(splits, extract_boot_coefs)) %>%
+  tidyr::unnest(coefs) %>%
+  filter(term != "(Intercept)")
+
+# Compute median log-odds, 95% percentile CIs, and Odds Ratios (exp(estimate))
+boot_ci_summary <- boot_coefs %>%
+  group_by(term) %>%
+  summarise(
+    median_log_odds = median(estimate, na.rm = TRUE),
+    ci_low_95       = quantile(estimate, probs = 0.025, na.rm = TRUE),
+    ci_high_95      = quantile(estimate, probs = 0.975, na.rm = TRUE),
+    odds_ratio      = exp(median_log_odds),
+    or_ci_low_95    = exp(ci_low_95),
+    or_ci_high_95   = exp(ci_high_95),
+    pct_nonzero     = mean(estimate != 0) * 100, # Useful if Lasso (mixture > 0) zeros out a term
+    .groups = "drop"
+  )
+
+cat("\nBootstrapped 95% Confidence Intervals (Standardized Predictors -> Monumental Context):\n")
+print(boot_ci_summary)
+
+# Save bootstrap summary table
+write.csv(boot_ci_summary, "output/bootstrap_coefficient_cis.csv", row.names = FALSE)
+
+# Plot bootstrap coefficient distributions + 95% CIs
+p_boot <- ggplot(boot_ci_summary, aes(x = median_log_odds, y = term)) +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "gray40", linewidth = 0.8) +
+  geom_errorbarh(aes(xmin = ci_low_95, xmax = ci_high_95), height = 0.15, linewidth = 1, color = "#1b9e77") +
+  geom_point(size = 3.5, color = "#d95f02") +
+  labs(
+    title = "Bootstrapped 95% Confidence Intervals for Isotope Effects (n = 1,000)",
+    subtitle = "Standardized log-odds of Monumental vs. Residential burial context",
+    x = "Log-Odds Coefficient (with 95% Percentile CI)",
+    y = NULL
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(plot.title = element_text(face = "bold", hjust = 0.5),
+        plot.subtitle = element_text(hjust = 0.5))
+
+ggsave("output/bootstrap_coefficient_cis.png", p_boot, width = 8, height = 4, dpi = 300)
+print(p_boot)
+```
+
+
+```{r}
+#| echo: false
+# ------------------------------------------------------------------------------
+# 15. Separate (Univariate) Regressions: δ¹³C Alone vs. δ¹⁵N Alone
+# ------------------------------------------------------------------------------
+
+# Standard logistic regression (glm) - no regularization needed for 1 predictor
+uni_mod <- logistic_reg() %>%
+  set_engine("glm") %>%
+  set_mode("classification")
+
+# Helper function to evaluate a single isotope across your existing CV folds & test set
+run_single_isotope <- function(isotope_formula, isotope_label) {
+  
+  uni_recipe <- recipe(isotope_formula, data = train_data) %>%
+    step_normalize(all_predictors()) %>%
+    step_upsample(Context, over_ratio = 1, seed = 2026)
+  
+  uni_wf <- workflow() %>%
+    add_model(uni_mod) %>%
+    add_recipe(uni_recipe)
+  
+  # 1. Cross-validated metrics across your 50 repeated stratified folds
+  cv_res <- fit_resamples(
+    uni_wf,
+    resamples = cv_folds,
+    metrics = metric_set(roc_auc, pr_auc, bal_accuracy, sens, spec),
+    control = control_resamples(event_level = "second")
+  )
+  
+  cv_table <- collect_metrics(cv_res) %>%
+    select(.metric, cv_mean = mean, cv_std_err = std_err)
+  
+  # 2. Fit on full training set to inspect standardized & unstandardized coefficients
+  uni_fit <- fit(uni_wf, data = train_data)
+  
+  coef_table <- uni_fit %>%
+    extract_fit_parsnip() %>%
+    tidy(exponentiate = FALSE) %>%
+    mutate(odds_ratio = exp(estimate))
+  
+  # 3. Holdout test set metrics
+  test_preds <- uni_fit %>%
+    predict(new_data = test_data, type = "prob") %>%
+    bind_cols(uni_fit %>% predict(new_data = test_data, type = "class")) %>%
+    bind_cols(test_data %>% select(Context))
+  
+  test_table <- test_preds %>%
+    metric_set(roc_auc, pr_auc, bal_accuracy, sens, spec)(
+      truth = Context,
+      estimate = .pred_class,
+      .pred_Monumental,
+      event_level = "second"
+    ) %>%
+    select(.metric, test_estimate = .estimate)
+  
+  list(
+    isotope = isotope_label,
+    cv_metrics = left_join(cv_table, test_table, by = ".metric"),
+    coefficients = coef_table,
+    fit = uni_fit
+  )
+}
+
+# Run separately for δ13C and δ15N
+res_d13C <- run_single_isotope(Context ~ `δ13C`, "δ13C Alone")
+res_d15N <- run_single_isotope(Context ~ `δ15N`, "δ15N Alone")
+
+cat("\n================ δ13C ALONE (Maize / C4 Signal) ================\n")
+print(res_d13C$cv_metrics)
+print(res_d13C$coefficients)
+
+cat("\n================ δ15N ALONE (Protein / Trophic Signal) ================\n")
+print(res_d15N$cv_metrics)
+print(res_d15N$coefficients)
+
+# ------------------------------------------------------------------------------
+# 16. Side-by-Side Univariate Probability Curves Plot
+# ------------------------------------------------------------------------------
+# Visualizes predicted P(Monumental) across the range of each isotope separately
+p_uni_d13C <- ggplot(caracol_data, aes(x = `δ13C`, y = as.numeric(Context == "Monumental"))) +
+  geom_jitter(aes(color = Context), height = 0.04, width = 0, size = 2.5, alpha = 0.75) +
+  geom_smooth(method = "glm", method.args = list(family = "binomial"), color = "#1b9e77", fill = "#1b9e77", alpha = 0.2) +
+  scale_color_brewer(palette = "Set2") +
+  labs(
+    title = expression(Predicted~P(Monumental)~by~delta^{13}*C~Alone),
+    x = expression(delta^{13}*C~"(‰)"),
+    y = "Probability of Monumental Context"
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "none", plot.title = element_text(face = "bold", hjust = 0.5))
+
+p_uni_d15N <- ggplot(caracol_data, aes(x = `δ15N`, y = as.numeric(Context == "Monumental"))) +
+  geom_jitter(aes(color = Context), height = 0.04, width = 0, size = 2.5, alpha = 0.75) +
+  geom_smooth(method = "glm", method.args = list(family = "binomial"), color = "#d95f02", fill = "#d95f02", alpha = 0.2) +
+  scale_color_brewer(palette = "Set2") +
+  labs(
+    title = expression(Predicted~P(Monumental)~by~delta^{15}*N~Alone),
+    x = expression(delta^{15}*N~"(‰)"),
+    y = "Probability of Monumental Context"
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "none", plot.title = element_text(face = "bold", hjust = 0.5))
+
+# Save both univariate plots side-by-side using gridExtra (included with R/tidyverse)
+p_univariate_combined <- gridExtra::arrangeGrob(p_uni_d13C, p_uni_d15N, ncol = 2)
+ggsave("output/univariate_isotope_curves.png", p_univariate_combined, width = 11, height = 5, dpi = 300)
+grid::grid.newpage()
+grid::grid.draw(p_univariate_combined)
+```
+
+
+### Isotope values alone are not an ideal predictor of burial context.
+While the second run of the logistic regression classifier, with the cross-validation and bootstrapping, yielded better results than the first run, results remain limited. The initial result showed total overlap between the model’s predictions of burial contexts because the regularized logistic regression without cross-validation shrank the coefficients toward zero. As we can see in @fig-s-curve, the second run shows that there is a moderate difference in δ¹³C and δ¹⁵N values between residential and monumental burials. It is a fine line, but the majority of monumental burials fall to the right of the P=0.50 classification threshold (log-odds >0), while most residential burials fall to the left of it. Substantial overlap persists, with six monumental burials sitting far to the left of the threshold because of their lower isotope values, while 17 residential burials fall to the right of the threshold because of their higher isotope levels. This shows that the δ¹³C and δ¹⁵N isotope values are not strong enough alone to reliably predict unknown burials. Furthermore, it does not go beyond the raw accuracy benchmark of 71.4%, though a balanced benchmark that accounts for classes being weighted equally (through the cross-validation) of 50% is easily surpassed by the model, which reaches 71%-74% balanced accuracy.
+
+
+```{r}
+#| echo: false
+#| label: fig-s-curve
+#| fig-cap: "This logistic regression plot shows a subtle difference in isotope values between residential and monumental burials."
+# Maps both δ13C and δ15N onto the classifier's combined log-odds score
+caracol_scored <- final_fit %>%
+  predict(new_data = caracol_data, type = "prob") %>%
+  bind_cols(caracol_data) %>%
+  mutate(
+    # Convert predicted probability back to combined log-odds: log(p / (1 - p))
+    log_odds = qlogis(pmin(pmax(.pred_Monumental, 1e-6), 1 - 1e-6)),
+    outcome_num = as.numeric(Context == "Monumental")
+  )
+
+# Smooth grid across the observed log-odds range for a clean S-curve
+scurve_grid <- tibble(
+  log_odds = seq(min(caracol_scored$log_odds) - 0.5, max(caracol_scored$log_odds) + 0.5, length.out = 200),
+  pred_prob = plogis(log_odds)
+)
+
+p_scurve <- ggplot() +
+  geom_hline(yintercept = 0.50, linetype = "dotted", color = "gray45") +
+  geom_vline(xintercept = 0, linetype = "dotted", color = "gray45") +
+  geom_line(
+    data = scurve_grid,
+    aes(x = log_odds, y = pred_prob),
+    color = "#d95f02",
+    linewidth = 1.2
+  ) +
+  geom_jitter(
+    data = caracol_scored,
+    aes(x = log_odds, y = outcome_num, color = Context),
+    height = 0.04,
+    width = 0,
+    size = 3,
+    alpha = 0.8
+  ) +
+  scale_color_brewer(palette = "Set2") +
+  labs(
+    title = "Logistic Regression S-Curve (Combined δ¹³C + δ¹⁵N Score)",
+    subtitle = "Log-odds > 0 corresponds to P(Monumental) > 0.50",
+    x = "Combined Linear Predictor (Log-Odds Score)",
+    y = "Predicted Probability of Monumental Context",
+    color = "Actual Context"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold", hjust = 0.5),
+    plot.subtitle = element_text(hjust = 0.5)
+  )
+
+ggsave("output/classifier_logistic_scurve.png", p_scurve, width = 8, height = 5.5, dpi = 300)
+print(p_scurve)
+```
+
+
+## Discussion
+The final results of the cross-validated regression suggest that Caracol had a complex system of food access that may not easily fit into a strict binary. Although Chase & Chase (2001) have previously coined the term “palace diet” to describe food access of elite individuals that live within palace walls at Caracol, additional work around the site has shown that individuals in residential areas had elevated maize and protein levels due to access to their own agricultural fields (Chase & Chase, 2016). It also showed that one type of burial, adjacent to palace burials, had the lowest isotope levels across the entire site (Chase & Chase, 2001). 
+
+These findings do not definitively support my hypothesis that a logistic regression classifier can predict burial context with isotope values alone, though a relationship between isotope values and burial context does seem to exist. Two of my greatest limitations were the size of my dataset and the class imbalance, yet a nuanced interpretation aligns well with previous findings at Caracol (Chase & Chase, 2016). This project has found that a modest but clear difference does exist between the isotope values of monumental burials and residential burials. Still, some outliers do exist, though some of those with lower δ¹³C values could be explained by diagenesis, as there are no recorded diagenetic quality indicators in the database (CAMBIO, 2024).
+
+
+```{r}
+#| echo: false
+#| label: fig-box-plot
 #| fig-cap: "A boxplot that looks at the relationship between the burial context of an individual and their δ¹⁵N isotope values."
 
-# packages needed for this block
-library(tidyverse)
-
+# A first look without machine learning
 Caracol_data <- suppressWarnings(
   read_xlsx("data/cambio_humans_v.-1.3.xlsx", .name_repair = "minimal")
 )
@@ -76,65 +622,30 @@ N15_data %>%
 
 ```
 
-In @fig-plot we can see the relationship between δ¹⁵N and the burial context of individuals found at Caracol from the CAMBIO data. There is a clear distinction between the residential and monumental contexts where individuals in the monumental context tend to have higher δ¹⁵N levels, showing that these individuals had more access to δ¹⁵N rich foods like deer and peccary. This difference in animal protein consumption between monumental burials and residential burials shows that individuals, possibly elite, had higher access to animal protein, and could further show the possible control that elites had over food resources. 
+Before running any machine learning models, there was an initial look at δ¹⁵N values through a classic box plot. @fig-box-plot shows just how much overlap exists between monumental and residential burials, with the added confusion of the “site core” context. This initial plot shows how complex food access was in Caracol, yet comparing residential to monumental burials does show the moderate difference that was found by the logistic regression. A combined use of machine learning models and human input and verification was used for this project, as the model did the background work and gave the output, while a human oversaw the process and interpreted the results. 
 
-What I hope the ML model will be able to do is to find the same patterns, that δ¹⁵N and δ¹³C have a strong correlation to burial context, and then be able to predict burial context based on that correlation. The boxplot here shows a lot of overlap between the residential and monumental contexts, as well as some outliers in the residential burials, which I hope the ML model can help make sense of. While this plot is only showing δ¹⁵N levels for individuals I still wonder if this will confuse the ML model or show that there is less of a distinction in access to animal protein between these burial contexts than previously thought.
+This project is a good first step in using machine learning to help predict future burials, especially those that may not have a clear context to begin with, though clear problems do exist. Despite this, it shows promise in detecting the differences in isotope values of residential and monumental burials, though a more robust dataset would greatly help any future projects.
 
-## Predictions
-My expected output will look like a scatter plot. The benchmark for my data will be for the ML model to do better than random guessing. Based on available information for the data at Caracol, there are 78 individuals that either have residential or monumental listed as their burial context. Of these, 22 are listed as monumental and 56 as residential. By randomly guessing the burial context of these 78 individuals I should be able to correctly guess the context 0.718 of the time, or 71.8% of the time. The ML model will have to predict the burial context at a higher rate than this in order to confirm that burial context can be predicted using the δ¹⁵N and δ¹³C levels of an individual.
+## AI use statement
+AI was used throughout this project to research topics, help find sources, and write the R code used. I checked each of these steps by reading through sources and running the code to check its output. While I asked AI to help me analyze the figures that I used, my final writing for these figures is my own. I was also aided by peers in interpreting results. One of the greatest limitations for me when using AI is my own initial understanding of a topic. When it is something that I do not have a good grasp of, it requires more prompting of the AI to clarify its results or to explain itself. When it is a topic I am more sure of, it is easier to fact-check the AI and its claims, as it is a known problem that it does not always make totally accurate claims.
 
-If my hypothesis is right, the output will look like a scatter plot with higher δ¹⁵N and δ¹³C values grouped together and lower values also grouped together, and the predictions of the ML should align with higher values being predicted as a monumental burial. The benchmark will show whether the ML model is predicting burial context better than random guessing alone.
+## References
+Chase, A. F., Chase, D. Z., & White, C. D. (2001). El paisaje urbano Maya: La integcion de los espacios construidos y la estructura social en Caracol, Belice. In A. C. Ruiz, J. I. Ponce de Leon, & C. Martinez Martinez (Eds.), Reconstruyendo la ciudad Maya: El urbanismo en las sociedades antiguas (pp. 95–122). Sociedad Espanola de Estudios Mayas.
+Chase, A. F., & Chase, Diane. (2001). The royal court of Caracol, Belize: Its palaces and people. In T. Inomata & S. D. Houston (Eds.), Royal courts of the ancient Maya: Vol. 2. Data and case studies (pp. 102–137). Westview Press.
+Chase, D. Z., & Chase, A. F. (2016). Caracol, Belize, and changing perceptions of ancient Maya Society. Journal of Archaeological Research, 25(3), 185–249. https://doi.org/10.1007/s10814-016-9101-z
+Ebert, C. E., Hixon, S. W., Buckley, G. M., George, R. J., Pacheco-Fores, S. I., Palomo, J. M., Sharpe, A. E., Solís-Torres, Ó. R., Davis, J. B., Fernandes, R., & Kennett, D. J. (2024). The Caribbean and Mesoamerica biogeochemical isotope overview (CAMBIO). Scientific Data, 11(1). https://doi.org/10.1038/s41597-024-03167-6
+Edwards, K. (2011). A Proposed Methodology For Predicting The Carbon And Nitrogen Stable Isotope Measures Of K’inich Yax K’uk Mo,” Copan Dynastic Founder. University of Central Florida. https://stars.library.ucf.edu/cgi/viewcontent.cgi?article=2921&context=etd
+Kintigh, K. W., Altschul, J. H., Beaudry, M. C., Drennan, R. D., Kinzig, A. P., Kohler, T. A., Limp, W. F., Maschner, H. D. G., Michener, W. K., Pauketat, T. R., Peregrine, P., Sabloff, J. A., Wilkinson, T. J., Wright, H. T., & Zeder, M. A. (2014). Grand challenges for archaeology. Proceedings of the National Academy of Sciences, 111(3), 879–880. https://doi.org/10.1073/pnas.1324000111
+White, C. D., Pendergast, D. M., Longstaffe, F. J., & Law, K. R. (2001). Social Complexity and food systems at Altun ha, Belize: The isotopic evidence. Latin American Antiquity, 12(4), 371–393. JSTOR. https://www.jstor.org/stable/972085
 
-If my null hypothesis is right, the output will look like a scatter plot with no clear grouping and a lot of overlapping, and the benchmark will show that the ML model is no better at predicting burial context than random guessing would be.
+## Appendix
+A. Please see included Tutorial.qmd and session_summary.qmd
 
-If my alternative explanation is right, the output will look like a scatter plot that has more groups in the lower values of δ¹⁵N and δ¹³C even when they are monumental burials, and the benchmark will show even monumental burials may be incorrectly classified as residential regardless of isotope levels.
 
 ```{r}
-source("caracol_logistic_regression.R")
+#| echo: false
+sessionInfo()
 ```
 
-## Methods
-The machine learning method that I used is a regularized logistic regression classifier with the following packages: tidymodels, readxl, ggplot2, and dplyr. In 2024, Tarrant et al. used a logistic regression model on unidentified human remains in British Columbia to see if it could classify them into modern/forensic, historical, or archaeological. Their model was able to find a separation between modern and archaeological remains as shown in their Figure 3 plot, although historical and modern remains group together, as seen in their Figure 4 plot. The key input variables from my data are columns AF and AH, which are the δ¹³C and δ¹⁵N isotope values respectively. The data was split into training, validation, and test data in a 60%/15%/25% split, as is suggested by the tutorial I followed. My benchmark is 71.4% which is the likelihood that any given burial is a residential burial if you were to randomly guess. This is calculated by dividing the greater of the two possible contexts, residential, which is 60, by the total of my dataset, which is 84.
-
-Sources for this section:
-CAMBIO human isotopic dataset - Pandora. (2025). Pandoradata.Earth. https://pandoradata.earth/dataset/cambio-human-isotopic-dataset
-Tarrant, D., Yazedjian, L., Hepburn, J., Fonseca, S., Talamo, S., & Richards, M. (2024). The use of dietary isotopes as a preliminary step in the death investigation of unidentified skeletal human remains in British Columbia, Canada. Journal of Forensic Sciences. https://doi.org/10.1111/1556-4029.15653
-
-
-## Results
-
-```{r}
-#| label: tbl-benchmark
-#| tbl-cap: "Benchmark Comparison"
-
-library(readr)
-library(knitr)
-
-benchmark_comparison <- read_csv("output/benchmark_comparison.csv")
-
-
-kable(head(benchmark_comparison, 10))
-
-```
-
-@tbl-benchmark shows the comparison of my regularized logistic regression classifier to my benchmark. It shows how my ML model is making predictions well below my benchmark, meaning it is no better than random guessing at predicting burial context.
-
-```{r}
-#| label: fig-boxplot
-#| fig-cap: "A boxplot showing both δ¹³C and δ¹⁵N isotope values of all burials in my dataset."
-knitr::include_graphics("output/isotope_distributions.png")
-```
-
-In @fig-boxplot we see the δ¹³C and δ¹⁵N isotope values of all burials side by side. My first look, @fig-plot, was a boxplot of δ¹⁵N isotopes that showed no difference in the isotope data, which correlates with diet, between residential and monumental burials. This new boxplot adds the δ¹³C isotopes which shows the same thing as the δ¹⁵N isotope boxplot showed, which is that there is no difference in diet between the residential and monumental burials.
-
-```{r}
-#| label: fig-decision-boundary
-#| fig-cap: "The decision boundary created by my logistic regression classifier."
-knitr::include_graphics("output/decision_boundary.png")
-```
-
-@fig-decision-boundary shows that there is no clustering of residential or monumental burials, something we would expect to see if there was a difference between the isotope values of different burial contexts. The purple background further supports this, as it would not be a single color over the entire background if there was a detectable difference between the δ¹³C and δ¹⁵N isotope values of different burial contexts. The P(Monumental) on @fig-decision-boundary shows that my regularized logistic regression classifier did learn that 20-30% of the burials are monumental, while 70-80% are residential.
-
-My models output falls below the benchmark that I set. This result aligns most with my null hypothesis. My null hypothesis stated that my ML model would fail to classify burials because of a lack of correlation between diet and burial context, meaning there is no difference in the diets of individuals buried in residential and monumental contexts. One thing that I will look at before the final report is whether an unregularized logistic regression classifier might give me a slightly different conclusion, or not. The Nemotron Ultra AI suggested that I try a standard logistic regression to see if there are any detectable differences at all, even if they are small or subtle.
 
 
